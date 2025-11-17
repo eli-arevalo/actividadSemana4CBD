@@ -1,0 +1,115 @@
+/*
+========================================================
+CASO 1: Listado de trabajadores
+========================================================
+*/
+SELECT 
+    t.nombre || ' ' || t.appaterno || ' ' || t.apmaterno AS "Nombre Completo Trabajador",
+    
+    REGEXP_REPLACE(LPAD(TO_CHAR(t.numrut), 8, '0'), '([0-9]{1,2})([0-9]{3})([0-9]{3})', '\1.\2.\3') || '-' || t.dvrut AS "RUT Trabajador",
+    
+    ti.desc_categoria AS "Tipo Trabajador",
+    
+    UPPER(c.nombre_ciudad) AS "Ciudad Trabajador",
+    
+    TO_CHAR(t.sueldo_base, '$999G999G999') AS "Sueldo Base"
+
+FROM trabajador t 
+INNER JOIN comuna_ciudad c
+    ON t.id_ciudad = c.id_ciudad
+INNER JOIN tipo_trabajador ti 
+    ON t.id_categoria_t = ti.id_categoria
+WHERE sueldo_base BETWEEN 650000 AND 3000000
+ORDER BY c.nombre_ciudad DESC, t.sueldo_base ASC;
+
+/*
+========================================================
+CASO 2: Listado Cajeros
+========================================================
+*/
+SELECT
+    REGEXP_REPLACE(LPAD(TO_CHAR(t.numrut), 8, '0'), '([0-9]{1,2})([0-9]{3})([0-9]{3})', '\1.\2.\3') || '-' || t.dvrut AS "RUT Trabajador",
+    INITCAP(t.nombre) || ' ' || UPPER(t.appaterno)  AS "Nombre Trabajador",
+    COUNT(tk.nro_ticket) AS "Total Tickets",
+    TO_CHAR(SUM(tk.monto_ticket), '$999G999G999') AS "Total Vendido",
+    TO_CHAR(SUM(com.valor_comision), '$999G999G999') AS "Comisión Total",
+    UPPER(ti.desc_categoria) AS "Tipo Trabajador",
+    UPPER(c.nombre_ciudad) AS "Ciudad Trabajador"
+    
+FROM trabajador t
+
+INNER JOIN tipo_trabajador ti 
+    ON t.id_categoria_t = ti.id_categoria
+    
+INNER JOIN tickets_concierto tk
+    ON tk.numrut_t = t.numrut
+    
+INNER JOIN comisiones_ticket com
+    ON com.nro_ticket = tk.nro_ticket
+
+INNER JOIN comuna_ciudad c
+    ON c.id_ciudad = t.id_ciudad
+
+WHERE UPPER(ti.desc_categoria) = 'CAJERO'
+    
+GROUP BY t.numrut, t.dvrut, t.nombre, t.appaterno, ti.desc_categoria, c.nombre_ciudad
+
+HAVING SUM(tk.monto_ticket) > 50000
+
+ORDER BY SUM(tk.monto_ticket) DESC;
+
+/*
+========================================================
+CASO 3: Listado de Bonificaciones
+========================================================
+*/
+SELECT
+    REGEXP_REPLACE(LPAD(TO_CHAR(t.numrut), 8, '0'), '([0-9]{1,2})([0-9]{3})([0-9]{3})', '\1.\2.\3') || '-' || t.dvrut AS "RUT Trabajador",
+    
+    INITCAP(t.nombre) || ' ' || INITCAP(t.appaterno)  AS "Trabajador Nombre",
+    
+    TO_CHAR(t.fecing, 'YYYY') AS "Año Ingreso",
+    
+    EXTRACT(YEAR FROM SYSDATE) - EXTRACT(YEAR FROM t.fecing) AS "Años Antigüedad",
+    
+    COUNT(af.numrut_carga) AS "Num. Cargas Familiares",
+    
+    INITCAP(i.nombre_isapre) AS "Nombre Isapre",
+    
+    TO_CHAR((t.sueldo_base), '$999G999G999') AS "Sueldo Base",
+    
+    CASE
+        WHEN i.nombre_isapre = 'FONASA' THEN TO_CHAR(t.sueldo_base * 0.01, '$999G999G999')
+        ELSE LPAD('0', 12)
+    END AS "Bono Fonasa",
+    
+    TO_CHAR(CASE 
+        WHEN EXTRACT(YEAR FROM SYSDATE) - EXTRACT(YEAR FROM t.fecing) <= 10 THEN t.sueldo_base * 0.10
+        WHEN EXTRACT(YEAR FROM SYSDATE) - EXTRACT(YEAR FROM t.fecing) > 11 THEN t.sueldo_base * 0.15
+    END, '$999G999G999') AS "Bono Antigüedad",
+    
+    INITCAP(a.nombre_afp) AS "Nombre AFP",
+   
+    UPPER(e.desc_estcivil) AS "Estado Civil" 
+    
+FROM trabajador t
+
+LEFT JOIN asignacion_familiar af
+    ON t.numrut = af.numrut_t
+
+INNER JOIN isapre i
+    ON t.cod_isapre = i.cod_isapre
+    
+INNER JOIN afp a
+    ON t.cod_afp = a.cod_afp
+
+INNER JOIN est_civil ec
+   ON t.numrut = ec.numrut_t
+
+INNER JOIN estado_civil e
+    ON e.id_estcivil = ec.id_estcivil_est
+
+WHERE ec.fecter_estcivil IS NULL OR ec.fecter_estcivil > SYSDATE
+GROUP BY t.numrut, t.dvrut, t.nombre, t.appaterno, t.fecing, t.sueldo_base, i.nombre_isapre, a.nombre_afp, e.desc_estcivil
+    
+ORDER BY t.numrut ASC;
